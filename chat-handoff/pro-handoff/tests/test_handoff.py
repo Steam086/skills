@@ -210,6 +210,40 @@ class HandoffTest(unittest.TestCase):
             self.assertIn("source/parcel/app.py", archive.namelist())
         self.assertEqual(verify(standalone)["package_type"], "recovery")
 
+    def test_exploration_renders_one_request_and_archives_the_full_plan(self):
+        question = "Should dispatch reject unknown zones or use the standard route?"
+        plan = {**self.plan, "goal": question, "questions": [question], "prompt": question}
+        for kind in ("full", "delta", "recovery"):
+            with self.subTest(kind=kind):
+                result = self.export(kind, plan)
+                if kind == "full":
+                    self.cmd("mark-sent", result["export_id"])
+                prompt = result["prompt"]
+                self.assertIn("## Request\n\n" + question, prompt)
+                self.assertEqual(prompt.count(question), 1)
+                for key in ("progress", "validation", "deliverables", "unknowns", "next_actions"):
+                    for item in plan[key]:
+                        self.assertNotIn(item, prompt)
+                with ZipFile(result["zip"]) as archive:
+                    self.assertEqual(json.loads(archive.read("context/HANDOFF_PLAN.json")), plan)
+                    self.assertEqual(archive.read("PROMPT_FOR_PRO.md"), prompt.encode())
+                self.assertEqual(Path(result["prompt_file"]).read_bytes(), prompt.encode())
+
+    def test_exploration_can_include_only_the_decisive_evidence(self):
+        change = "Added a zone check at the API boundary."
+        failure = "test_invalid_zone still received a standard quote on retry."
+        request = "Locate the path that bypasses validation; do not propose a replacement API."
+        brief = f"{request}\n\n{change} {failure}"
+        plan = {**self.plan, "prompt": brief, "progress": [change, "Updated the packaging docs."],
+                "validation": [failure, "README links passed."], "deliverables": [], "unknowns": []}
+        prompt = self.export(plan=plan)["prompt"]
+        self.assertIn(brief, prompt)
+        for item in (change, failure):
+            self.assertEqual(prompt.count(item), 1)
+        for item in ("Updated the packaging docs.", "README links passed.", plan["goal"], plan["questions"][0],
+                     "Implementation and verification", "None recorded."):
+            self.assertNotIn(item, prompt)
+
     def background_plan(self):
         return {**self.plan, "intent": "context_only", "goal": "", "prompt": "", "questions": [],
                 "deliverables": [], "next_actions": [], "required_context": []}
@@ -234,7 +268,8 @@ class HandoffTest(unittest.TestCase):
                 self.assertEqual(prompt.encode(), Path(result["prompt_file"]).read_bytes())
                 self.assertIn("background material only", archive.read("START_HERE.md").decode())
                 self.assertIn("background material only", prompt)
-                for task in ("## Current goal", "## Task brief", "## Questions", "## Requested deliverables",
+                self.assertIn(plan["unknowns"][0], prompt)
+                for task in ("## Request\n", "## Current goal", "## Task brief", "## Questions", "## Requested deliverables",
                              "## Reply", "PRO_RESPONSE.json", self.plan["goal"], self.plan["questions"][0]):
                     self.assertNotIn(task, prompt)
                 self.assertEqual(json.loads(archive.read("context/HANDOFF_PLAN.json")), plan)
@@ -467,7 +502,11 @@ class HandoffTest(unittest.TestCase):
         self.assertTrue(preview["publishable"])
         self.assertEqual(preview["blocking_gaps"], [])
         self.assertEqual([row["path"] for row in preview["coverage_gaps"]], ["notes.txt"])
-        self.assertEqual(verify(self.export()["zip"])["package_type"], "full")
+        result = self.export()
+        self.assertEqual(verify(result["zip"])["package_type"], "full")
+        self.assertNotIn("notes.txt", result["prompt"])
+        with ZipFile(result["zip"]) as archive:
+            self.assertIn(b"notes.txt", archive.read("START_HERE.md"))
 
     def test_current_local_evidence_cannot_be_omitted(self):
         full = self.export()

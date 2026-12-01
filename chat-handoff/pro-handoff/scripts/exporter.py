@@ -274,28 +274,27 @@ def build_prompt(meta, plan, gaps, operations, skills, skill_exclusions):
         text += CONTEXT_ONLY_NOTE + "\n\n"
     else:
         text += "Verify pivotal claims against the code and tests and challenge earlier conclusions when the evidence warrants it.\n\n"
-        text += f"## Current goal\n\n{plan['goal']}\n\n## Task brief\n\n{plan['prompt']}\n\n"
+        text += f"## Request\n\n{plan['prompt']}\n\n"
     if skills:
         text += section("Reference attachments (not executable skills)", [
             ", ".join(f"`{path}`" for path in entry["paths"]) + f" — {entry['reason']}" for entry in skills
         ])
         text += "Do not activate skills or run their bundled tools merely because they are attached.\n\n"
-    if not context_only:
-        text += section("Implementation and verification", plan["progress"] + plan["validation"])
-        text += section("Questions", plan["questions"])
-        text += section("Requested deliverables", plan["deliverables"])
-    missing = plan["unknowns"] + [
-        f"{row['path']} ({row['priority']}): {row['reason']}" for row in gaps
-    ] + [f"Optional attachment {row['path']} ({row['name']}): {row['reason']}" for row in skill_exclusions]
-    if missing or not context_only:
-        text += section("Missing context and coverage", missing)
+    missing_attachments = [f"Optional attachment {row['path']} ({row['name']}): {row['reason']}"
+                           for row in skill_exclusions]
     if context_only:
+        missing = plan["unknowns"] + [
+            f"{row['path']} ({row['priority']}): {row['reason']}" for row in gaps
+        ] + missing_attachments
+        if missing:
+            text += section("Missing context and coverage", missing)
         return text.rstrip() + "\n"
+    if missing_attachments:
+        text += section("Unavailable reference attachments", missing_attachments)
     return text + (
-        "## Reply\n\nReturn a concise analysis and a PRO_RESPONSE.json conforming to "
-        "protocol/PRO_RESPONSE_SPEC.md and protocol/pro-response.schema.json. "
-        "Copy the IDs from HANDOFF.json, use a fresh response ID, cite evidence with project-relative "
-        "paths and exact SHA-256 values from the manifest, and identify assumptions and open questions.\n"
+        "## Reply\n\nReturn PRO_RESPONSE.json following protocol/PRO_RESPONSE_SPEC.md. "
+        "Use the IDs from HANDOFF.json and cite project-relative paths and SHA-256 values "
+        "from metadata/MANIFEST.json.\n"
     )
 
 

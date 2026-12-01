@@ -41,11 +41,15 @@ When the user specifies an issue for Pro to explore, use `exploration`. For exam
     {"path": "src/queue/lease.py", "priority": "supporting", "reason": "Defines retry eligibility"},
     {"path": "tests/test_retry.py", "priority": "critical", "reason": "Reproduces duplicate completion after crash"}
   ],
-  "prompt": "Trace the worker crash window from lease acquisition to acknowledgment. Compare a transactional outbox with an idempotency key under lease expiry, and check that either fix preserves the existing result-store contract."
+  "prompt": "Analyze duplicate processing after a worker crash; compare outbox and idempotency fixes and their tests. The existing test_crash_recovery already produces two receipts when the worker crashes after the result write but before acknowledgment."
 }
 ```
 
-In exploration mode, `prompt` is the task-specific analysis brief. Give Pro concrete hypotheses, evidence paths, constraints, tradeoffs, and an answer shape. For a delta mention what changed and what needs reconsideration. For recovery name the most important prior conclusion to validate. The engine adds package identifiers, reading instructions, verified progress, gaps, and response requirements.
+In exploration mode, write `prompt` for the recipient, not as a summary of all the plan fields. It becomes the single **Request** section. Use the user's wording and language; do not restate the same request as a goal, a brief and a list of questions. If the larger goal is to prevent double charging but this request is only to locate the duplicate, say so rather than asking for a redesign.
+
+Choose details by consequence, not by task type. For “How do these two retry strategies compare?”, the question alone may suffice. For “Why does retry still duplicate a job after we added an idempotency key?”, name the change and the specific failing test if that prevents Pro from recommending work already tried. Include a constraint, requested output or known evidence gap only if it changes the scope or answer. Apply the same test to new work in a delta and historical decisions in a recovery. Do not infer a test outcome from missing records.
+
+The archive retains the structured fields; the renderer does not append them to an exploration Prompt. Keep those records and the coverage declarations accurate whether or not they are mentioned in `prompt`. The engine adds package reading and reply instructions, including notices about explicitly requested reference attachments.
 
 Use an optional `state_review` object with the review format below when planning surfaces newly verified facts, decisions already accepted by the user, or decisions explicitly superseded. The engine validates and commits these edits with the export. Cite hashes from the current working tree. Place design hypotheses and unconfirmed decisions in the history, questions, or task brief with their uncertainty.
 
