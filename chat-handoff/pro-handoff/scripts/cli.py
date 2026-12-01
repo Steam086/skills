@@ -139,7 +139,7 @@ def run(args, store):
                          "Export with newly selected source paths" if result["new_source_paths"] else "First export")
                 raise HandoffError(f"{scope} requires preview and --approve TOKEN, or explicit --yes")
             if state is None:
-                folder, state = store.select(index, selector, create=True, goal=plan["goal"],
+                folder, state = store.select(index, selector, create=True, goal=plan["goal"] or None,
                                              new_session_id=prepared.meta["session_id"])
             result = publish(store, folder, state, plan, limits, prepared)
             store.activate(index, state["session_id"])

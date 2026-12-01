@@ -26,7 +26,7 @@ from common import HandoffError, PROTOCOL, json_bytes
 from exporter import prepare, publish
 from importer import parse_response
 from scanner import read_bytes, safe_content
-from selector import Limits
+from selector import Limits, validate_plan
 from session_store import Store, write_record
 from snapshot import snapshot_id
 from validator import verify
@@ -43,6 +43,7 @@ class HandoffTest(unittest.TestCase):
         self.write("tests/test_quote.py", "def test_international():\n    assert True\n")
         self.write("README.md", "# Parcel quotes\nDispatch selects a route by delivery zone.\n")
         self.plan = {
+            "intent": "exploration",
             "goal": "Determine whether unknown zones should fall back to standard dispatch.",
             "overview": "Parcel dispatch computes a quote using a zone-specific routing rule.",
             "scope": ["parcel", "tests"],
@@ -208,6 +209,55 @@ class HandoffTest(unittest.TestCase):
             self.assertIn("context/EVIDENCE_ARCHIVE.json", archive.namelist())
             self.assertIn("source/parcel/app.py", archive.namelist())
         self.assertEqual(verify(standalone)["package_type"], "recovery")
+
+    def background_plan(self):
+        return {**self.plan, "intent": "context_only", "goal": "", "prompt": "", "questions": [],
+                "deliverables": [], "next_actions": [], "required_context": []}
+
+    def test_context_only_exports_with_and_without_prior_task(self):
+        plan = self.background_plan()
+        preview = self.cmd("preview", "--plan", "-", data=plan)
+        self.assertEqual(preview["intent"], "context_only")
+        full = self.cmd("export", "--plan", "-", "--approve", preview["preview_token"], data=plan)
+        self.assertIsNone(self.cmd("status")["session"]["goal"])
+        exploration = self.export()
+        self.assertIn(self.plan["prompt"], exploration["prompt"])
+        self.assertIn("PRO_RESPONSE.json", exploration["prompt"])
+        self.cmd("mark-sent", exploration["export_id"])
+        delta = self.export("delta", plan)
+        self.assertIn(exploration["export_id"], delta["prompt"])
+        recovery = self.cmd("recover", "--plan", "-", data=plan)
+        for result in (full, delta, recovery):
+            with self.subTest(kind=result["type"]), ZipFile(result["zip"]) as archive:
+                prompt = archive.read("PROMPT_FOR_PRO.md").decode()
+                self.assertEqual(prompt, result["prompt"])
+                self.assertEqual(prompt.encode(), Path(result["prompt_file"]).read_bytes())
+                self.assertIn("background material only", archive.read("START_HERE.md").decode())
+                self.assertIn("background material only", prompt)
+                for task in ("## Current goal", "## Task brief", "## Questions", "## Requested deliverables",
+                             "## Reply", "PRO_RESPONSE.json", self.plan["goal"], self.plan["questions"][0]):
+                    self.assertNotIn(task, prompt)
+                self.assertEqual(json.loads(archive.read("context/HANDOFF_PLAN.json")), plan)
+                self.assertIn(plan["overview"].encode(), archive.read("context/PROJECT_OVERVIEW.md"))
+                self.assertIn("parcel/app.py", json.loads(archive.read("metadata/MANIFEST.json")))
+        status = self.cmd("status")
+        self.assertEqual(status["session"]["goal"], self.plan["goal"])
+        self.assertIn(self.plan["questions"][0], status["current_state"])
+        self.assertIn(self.plan["next_actions"][0], status["current_state"])
+
+    def test_context_only_rejects_task_fields_and_still_requires_evidence(self):
+        plan = self.background_plan()
+        for key in ("goal", "prompt", "questions", "deliverables", "next_actions", "required_context"):
+            with self.subTest(key=key), self.assertRaisesRegex(HandoffError, key):
+                validate_plan({**plan, key: self.plan[key]})
+        with self.assertRaisesRegex(HandoffError, "intent"):
+            validate_plan({**plan, "intent": "guess"})
+        with self.assertRaises(HandoffError):
+            validate_plan({**plan, "intent": "exploration"})
+        (self.root / "parcel/route.py").unlink()
+        preview = self.cmd("preview", "--plan", "-", data=plan)
+        self.assertFalse(preview["publishable"])
+        self.assertEqual(preview["blocking_gaps"][0]["path"], "parcel/route.py")
 
     def test_non_git_sessions_preview_approval_and_persistence(self):
         self.assertFalse(self.cmd("scan")["git"])
@@ -521,6 +571,7 @@ class HandoffTest(unittest.TestCase):
         del meta["required_files"]
         plan = json.loads(original["context/HANDOFF_PLAN.json"])
         del plan["required_context"]
+        del plan["intent"]
         original["HANDOFF.json"] = json_bytes(meta)
         original["context/HANDOFF_PLAN.json"] = json_bytes(plan)
         with ZipFile(legacy, "w") as archive:

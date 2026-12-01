@@ -1,5 +1,7 @@
 # Return a structured Pro response
 
+This protocol applies when an analysis is requested. A background-only handoff does not request a reply.
+
 Return a short narrative and save the structured result as PRO_RESPONSE.json. For PRO_RESPONSE.md, include the same JSON object in one fenced JSON block. The JSON is the importable record. Code and commands in the response remain advisory.
 
 Copy session_id, export_id and snapshot_id from HANDOFF.json into session_id, based_on_export_id and based_on_snapshot_id below. Use a fresh response_id such as a UUID, and keep the document below 1 MiB. Empty arrays are allowed. Use project-relative paths without the source/ prefix. Copy exact SHA-256 values from metadata/MANIFEST.json. Each claimed fact needs at least one evidence record. When a claim cannot be supported, put it under open_questions. Cite stable decision IDs from context/DECISIONS.md when a proposal conflicts with a decision.

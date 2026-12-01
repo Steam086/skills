@@ -27,9 +27,20 @@ def safe_text(text, name):
 
 
 def validate_plan(plan):
-    fields(plan, REQUIRED, ("scope", "skills", "state_review"), name="Handoff Plan")
-    for key in ("goal", "overview", "prompt"):
-        safe_text(require_text(plan[key], key), key)
+    fields(plan, REQUIRED, ("intent", "scope", "skills", "state_review"), name="Handoff Plan")
+    intent = plan.get("intent", "exploration")  # Existing task plans predate this discriminator.
+    if intent not in ("context_only", "exploration"):
+        raise HandoffError("intent must be context_only or exploration")
+    safe_text(require_text(plan["overview"], "overview"), "overview")
+    if intent == "context_only":
+        empty_fields = {"goal": "", "prompt": "", "questions": [], "deliverables": [],
+                        "next_actions": [], "required_context": []}
+        for key, empty in empty_fields.items():
+            if plan[key] != empty:
+                raise HandoffError(f"{key} must be empty for a context_only export")
+    else:
+        for key in ("goal", "prompt"):
+            safe_text(require_text(plan[key], key), key)
     for key in SECTIONS:
         for item in text_list(plan[key], key):
             safe_text(item, key)
@@ -55,7 +66,7 @@ def validate_plan(plan):
         safe_text(require_text(entry["reason"], "selection reason", 2000), "selection reason")
     validate_required_context(plan["required_context"])
     validate_skill_plan(plan.get("skills", []))
-    return plan
+    return {**plan, "intent": intent}
 
 
 def validate_required_context(entries):
